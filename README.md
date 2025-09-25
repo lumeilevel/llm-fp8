@@ -85,3 +85,31 @@ AssertionError: Device compute capability 8.9 or higher required for FP8 executi
 wandb:
 wandb: 🚀 View run fp8 at:
 ```
+
+---
+
+## Updates
+
+Another trial on NVIDIA RTX 4090 (8.9 computation capability satisifies the requirements), with NVIDIA-SMI 525.125.06, Driver Version: 525.125.06, CUDA Version: 12.0. According to https://docs.nvidia.com/deeplearning/transformer-engine/user-guide/installation.html?utm_source=chatgpt.com, Transformer Engine requires **NVIDIA Driver supporting CUDA 12.1 or later** as well as **cuDNN 9.3 or later**, which is not met on my machine. I tried to config the environment based on CUDA 12.0 and run previous experiments anyway, but it failed:
+```
+(fp8) yudz@amax:/data2/yudz/llm-fp8$ python train_fp8.py  --dataset_name ../huggingface/datasets/OpenMathInstruct-2 --batch_size 12 --mixed_precision fp8 --max_seq_length 1024 --num_of_samples 100000 --use_te --use_wandb --wandb_run_name fp8 --model_name meta-llama/Llama-3.1-8B --weights_cache_dir ../huggingface/hub/models--meta-llama--Llama-3.1-8B
+HF login issue: 'HyperParameters' object has no attribute 'hf_access_token'
+Model cached at: ../huggingface/hub/models--meta-llama--Llama-3.1-8B
+Traceback (most recent call last):
+  File "/data2/yudz/llm-fp8/train_fp8.py", line 422, in <module>
+    model = init_model(hp, use_te=args.use_te)
+  File "/data2/yudz/llm-fp8/train_fp8.py", line 160, in init_model
+    from te_llama import TELlamaForCausalLM
+  File "/data2/yudz/llm-fp8/te_llama.py", line 13, in <module>
+    import transformer_engine as te
+  File "/data2/yudz/conda/envs/fp8/lib/python3.10/site-packages/transformer_engine/__init__.py", line 11, in <module>
+    import transformer_engine.common
+  File "/data2/yudz/conda/envs/fp8/lib/python3.10/site-packages/transformer_engine/common/__init__.py", line 308, in <module>
+    _TE_LIB_CTYPES = _load_core_library()
+  File "/data2/yudz/conda/envs/fp8/lib/python3.10/site-packages/transformer_engine/common/__init__.py", line 300, in _load_core_library
+    return ctypes.CDLL(_get_shared_object_file("core"), mode=ctypes.RTLD_GLOBAL)
+  File "/data2/yudz/conda/envs/fp8/lib/python3.10/ctypes/__init__.py", line 374, in __init__
+    self._handle = _dlopen(self._name, mode)
+OSError: libcudnn_graph.so.9: cannot open shared object file: No such file or directory
+```
+The error is inevitable unless the driver version gets updated, which is physically not possible at the moment. If we do not use transformer engine, we may never get the full hardware-aware FP8 pipeline. Software-simulated FP8 needs our own re-implementation of storage or simulated matmuls in pytorch, which is also impossible. 

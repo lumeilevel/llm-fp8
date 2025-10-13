@@ -75,7 +75,27 @@ def get_dataloader(accelerator: Accelerator, hp: HyperParameters):
     dataset = load_dataset(hp.dataset_name, split="train")
     if hp.num_of_samples is not None:
         dataset = dataset.select(range(hp.num_of_samples))
-    tokenizer = AutoTokenizer.from_pretrained(hp.model_name)
+
+    # prefer loading the tokenizer from the local weights cache to avoid network access
+    tokenizer = None
+    # Try weights_cache_dir first, then model_name — but only from local files (no network)
+    for path in (hp.weights_cache_dir, hp.model_name):
+        if not path:
+            continue
+        try:
+            tokenizer = AutoTokenizer.from_pretrained(path, local_files_only=True, trust_remote_code=True)
+            accelerator.print(f"Loaded tokenizer from local path: {path}")
+            break
+        except Exception as e:
+            accelerator.print(f"Could not load tokenizer from local path {path}: {e}")
+
+    # If tokenizer not found locally, raise with a clear message
+    if tokenizer is None:
+        raise RuntimeError(
+            "Tokenizer not found in local cache. Please ensure the tokenizer files are present in "
+            "hp.weights_cache_dir or enable network access so AutoTokenizer can download them."
+        )
+
     if getattr(tokenizer, "pad_token", None) is None:
         tokenizer.pad_token = tokenizer.eos_token
 
@@ -136,6 +156,7 @@ def ensure_model_is_downloaded(hp: HyperParameters):
         "meta-llama/Llama-3.1-8B",
         "Qwen/Qwen2.5-3B",
         "Qwen/Qwen2.5-7B",
+        "Qwen/Qwen3-4B",
     ], "Unsupported model!"
 
     from huggingface_hub import login, snapshot_download
@@ -162,6 +183,13 @@ def init_model(hp: HyperParameters, use_te: bool = False):
             config=config,
             torch_dtype=torch.bfloat16,
         )
+
+        # from te_qwen import TEQwen3ForCausalLM
+        # model = TEQwen3ForCausalLM.from_pretrained_local(
+        #     hp.weights_cache_dir,
+        #     config=config,
+        #     torch_dtype=torch.bfloat16,
+        # )
     else:
         model = AutoModelForCausalLM.from_pretrained(
             hp.weights_cache_dir,
@@ -383,7 +411,7 @@ if __name__ == "__main__":
                         help="Weights & Biases run name")
 
     # weights cache
-    parser.add_argument("--weights_cache_dir", type=str, default="data1/yudz/huggingface/hub/models--Qwen--Qwen2.5-7B",
+    parser.add_argument("--weights_cache_dir", type=str, default="data2/yudz/huggingface/hub/models--Qwen--Qwen2.5-7B",
                         help="Cache directory for model weights snapshot_download")
 
     args = parser.parse_args()
